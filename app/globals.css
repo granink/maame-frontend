@@ -1,0 +1,1258 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Rendu LaTeX + éditeur de formule (BulleMessage.tsx, EditeurFormule.tsx,
+   EditeurMathsRiche.tsx) : déplacés hors de globals.css le 01/08 (audit
+   vitesse) vers app/agent/[id]/chat/layout.tsx et
+   app/dashboard/applications/layout.tsx -- les deux SEULS endroits qui
+   rendent ces composants. Ce CSS (dont les polices KaTeX/MathLive)
+   chargeait avant sur TOUTES les pages (accueil, connexion, profil...)
+   alors qu'aucune d'elles n'affiche jamais de maths. */
+
+/* Éditeur de formule (2026-07-25, EditeurFormule.tsx) -- le clavier
+   virtuel de MathLive est réactivé (Bourama veut une couverture complète
+   de symboles, notre palette maison ne suffit pas pour ça) ; seul le
+   bouton menu (⋮, raccourcis/aide, sans rapport avec les symboles) reste
+   masqué. Le panneau du clavier est thémé en sombre via l'attribut
+   `theme="dark"` posé sur <body> pendant que l'éditeur est ouvert (voir
+   EditeurFormule.tsx) -- le panneau du clavier virtuel est injecté par
+   MathLive au niveau de <body>, pas dans le shadow DOM du <math-field>
+   lui-même, donc son thème se règle à cet endroit-là. */
+math-field::part(menu-toggle) {
+  display: none;
+}
+math-field {
+  --hue: 42; /* aligné sur dj-accent-1 (#E3B341, doré) pour le curseur/la sélection -- 30=orange (ancienne charte), 42=doré (17/08) */
+}
+
+/* Thème highlight.js sur-mesure (voir components/chat/BlocCode.tsx) --
+   volontairement pas un thème importé (github-dark, atom-one...) : les
+   couleurs suivent la palette dj-* pour rester cohérentes avec le reste
+   de l'interface plutôt que d'importer une palette étrangère à la charte. */
+.hljs {
+  color: var(--dj-texte);
+  background: transparent;
+}
+.hljs-comment,
+.hljs-quote {
+  color: var(--dj-texte-muet);
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-type {
+  color: var(--dj-accent-1-texte);
+}
+.hljs-string,
+.hljs-attr,
+.hljs-regexp,
+.hljs-addition {
+  color: var(--dj-succes);
+}
+.hljs-number,
+.hljs-symbol,
+.hljs-built_in {
+  color: var(--dj-code-accent); /* 17/08 : variable double-thème (clair/sombre), ancien #f2a65a fixe */
+}
+.hljs-title,
+.hljs-function,
+.hljs-title.class_,
+.hljs-title.function_ {
+  color: var(--dj-accent-2);
+  font-weight: 600;
+}
+.hljs-variable,
+.hljs-template-variable,
+.hljs-name,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: var(--dj-code-variable);
+}
+.hljs-deletion {
+  color: var(--dj-code-deletion);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 700;
+}
+
+/* CORRECTIF (17/08, v2) -- Bourama a demandé les deux thèmes (clair +
+   sombre), adaptatif au réglage système par défaut, avec un bouton pour
+   forcer manuellement (voir components/ThemeToggle.tsx et le script
+   anti-flash dans app/layout.tsx qui pose l'attribut data-theme AVANT le
+   premier rendu).
+   Logique : ces valeurs (:root) sont le thème CLAIR, valeurs par défaut.
+   Le bloc @media plus bas les remplace par le thème sombre UNIQUEMENT si
+   l'utilisateur n'a pas explicitement forcé le clair (data-theme="light")
+   -- donc : pas de préférence système + pas de choix manuel = clair par
+   défaut ; préférence système sombre + pas de choix manuel = sombre ;
+   choix manuel = toujours prioritaire sur le système, peu importe lequel.
+   Toute future modification de palette doit être répercutée ICI EN PLUS
+   de tailwind.config.ts (colors + backgroundImage, qui référencent ces
+   mêmes variables), les deux ne se synchronisent pas automatiquement. */
+:root {
+  --dj-fond: #faf8f5;
+  --dj-surface: #ffffff;
+  --dj-surface-haute: #ebebe9;
+  /* Barre latérale PC (16/10/2026) : un ton à part, ni le fond de la page ni
+     le blanc des cartes. Même principe que Notion : le rail est un peu plus
+     foncé que la page en clair. --dj-rail-survol sert au survol et à l'état
+     actif des boutons du rail, --dj-rail-texte à leur texte et icônes au repos
+     (plus soutenu que --dj-texte-muet pour que les boutons restent nets). */
+  --dj-rail: #f1ece2;
+  --dj-rail-survol: #e5dfd2;
+  --dj-rail-texte: #4f4b43;
+  /* Panneau de sous-sections de la barre repliée (27/11/2026) : une couleur à lui,
+     plus claire que le rail dans les deux thèmes, pour qu'il se détache. */
+  --dj-panneau: #ffffff;
+  --dj-panneau-survol: #f1ece2;
+  --dj-bordure: rgba(28, 26, 22, 0.08);
+  --dj-bordure-forte: rgba(184, 134, 11, 0.35);
+  --dj-accent-1: #b8860b;
+  /* Correctif contraste (29/08, audit UX partie 3) -- --dj-accent-1 sert
+     aussi de fond de bouton (texte fixe #1A0D02 dessus, 5.85:1, ok), donc
+     on ne peut pas le foncer sans casser ce contraste-là. En mode clair,
+     --dj-accent-1 utilisé comme COULEUR DE TEXTE (onglet actif, liens,
+     mots-clés code) ne passe pas 4.5:1 sur --dj-fond (3.07:1 mesuré).
+     --dj-accent-1-texte reprend donc la valeur de --dj-accent-2 (couleur
+     déjà existante dans la palette, utilisée pour le hover) uniquement
+     pour ces usages texte en clair -- 4.76:1, aucune nouvelle teinte
+     introduite. En sombre, --dj-accent-1 passait déjà large (11.13:1) :
+     --dj-accent-1-texte y reste identique à --dj-accent-1, rien ne change
+     visuellement pour le mode sombre. */
+  --dj-accent-1-texte: var(--dj-accent-2);
+  --dj-accent-2: #8a6a1f;
+  /* Ajouté 30/08/2026 (tâche 3, Material 3 Expressive) : conteneur "tonal"
+     -- fond translucide de --dj-accent-1, pour donner un vrai fond coloré
+     aux icônes/blocs importants (containment M3E) sans introduire de
+     nouvelle teinte ni assombrir --dj-accent-1 lui même (qui reste utilisé
+     tel quel en fond plein de bouton, voir correctif contraste ci-dessus).
+     Même opacité que --dj-bordure-forte (même accent, juste une surface
+     au lieu d'un trait) pour rester cohérent avec ce qui existait déjà. */
+  --dj-accent-1-conteneur: rgba(184, 134, 11, 0.14);
+  /* Surlignage du texte sélectionné (03/11/2026, demande Bourama : l'ancien doré plein était
+     trop foncé). Doré transparent : le texte garde sa couleur et reste lisible dessous. */
+  --dj-selection: rgba(184, 134, 11, 0.28);
+  --dj-texte: #1c1a16;
+  --dj-texte-muet: #6b675e;
+  --dj-succes: #15803d;
+  --dj-succes-conteneur: rgba(21, 128, 61, 0.12);
+  --dj-inactif: #b3afa3;
+  --dj-code-accent: #8a6a1f;
+  --dj-code-variable: #7c5ba6;
+  --dj-code-deletion: #dc2626;
+  --dj-logo-1: #d9a438;
+  --dj-logo-2: #b8860b;
+  --dj-logo-3: #6b5416;
+  --dj-gradient: linear-gradient(135deg, #e3b341 0%, #b8860b 55%, #6b5416 100%);
+  --dj-hero-glow: radial-gradient(ellipse 120% 60% at 50% -10%, rgba(184, 134, 11, 0.1), transparent 60%);
+  --dj-shimmer: linear-gradient(100deg, rgba(28, 26, 22, 0.03) 20%, rgba(107, 103, 94, 0.35) 50%, rgba(28, 26, 22, 0.03) 80%);
+  --dj-shimmer-texte: linear-gradient(100deg, #9a968b 38%, #1c1a16 50%, #9a968b 62%);
+  --dj-erreur: #dc2626;
+}
+
+/* Zones de securite unifiees (tache 4, 30/08/2026, edge to edge obligatoire
+   des Android 15/API 35 -- cible actuelle du projet : API 36, voir
+   android/variables.gradle, donc aucune derogation possible cote Android).
+   Chaine de repli recommandee par la doc officielle Capacitor (System Bars
+   API, "insetsHandling: css") : var(--safe-area-inset-*) est la variable
+   injectee par Capacitor lui meme (corrige un bug de webview Android <140
+   ou cette info n'etait pas fiable via env() seul) ; env(safe-area-inset-*)
+   est la valeur standard (iOS, web, Android recent) utilisee si Capacitor
+   n'a rien injecte (donc web/desktop). Un seul jeu de variables ici,
+   utilise PARTOUT dans le projet a la place d'un env() ecrit en dur a
+   chaque endroit (avant cette tache : 6 fichiers le faisaient chacun de
+   son cote, aucun avec ce filet de secours).
+
+   Correctif (05/09/2026, Bourama : "l'appli deborde en haut et en bas") :
+   --safe-top est maintenant la SEULE source utilisee pour le haut d'ecran,
+   natif inclus -- --cap-native-navigation-top (pose par
+   @capgo/capacitor-native-navigation, voir BarreOngletsNative.tsx) a ete
+   verifie dans le code source Android du plugin : il ne vaut autre chose
+   que 0px que si un "navbar" natif du plugin est explicitement active
+   (setNavbar), ce que ce projet ne fait jamais (seul son "tabbar" est
+   utilise) -- cette variable etait donc TOUJOURS 0px, jamais absente, ce
+   qui empechait le filet de secours CSS (var(x, repli)) de jamais se
+   declencher (un repli ne joue que si la variable est absente/invalide,
+   pas si elle vaut deja 0px). --safe-top, lui, est fiable partout (System
+   Bars natif de @capacitor/core).
+   Meme souci pour le bas sur les ecrans/elements du CHAT (toujours plein
+   ecran sur natif, tabbar alors masquee -> --cap-native-navigation-bottom
+   vaut aussi 0px, toujours) : ces endroits utilisent maintenant
+   --safe-bottom directement. --cap-native-navigation-bottom reste par
+   contre la bonne source pour le contenu principal HORS chat (AppShell.tsx,
+   Bibliotheque) : la, la barre d'onglets native est reellement affichee et
+   ce plugin est le seul a connaitre sa vraie hauteur (--safe-bottom seul
+   ne la couvre pas, elle recouvrirait le bas du contenu). */
+:root {
+  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --safe-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+}
+
+/* Correctif (31/08/2026, Bourama : "l'hamburger est par dessus des textes") :
+   MenuHamburgerNatif.tsx, MenuHamburgerWeb.tsx et le bouton mobile de
+   AppSidebar.tsx (chat plein ecran) flottent tous en position fixed a
+   top: calc(0.5rem + var(--safe-top)), hauteur 2rem (h-8) -- mais aucun
+   contenu ne reservait cet espace, le texte de chaque ecran demarrait donc
+   exactement dessous, cache par le bouton. Valeur = 0.5rem (decalage du
+   bouton) + 2rem (sa hauteur) + 0.75rem (marge de respiration) = 3.25rem,
+   ajoutee (pas remplacee) au safe-top existant partout ou un de ces trois
+   boutons flotte. A 0px des le point de rupture md (768px) : desktop n'a
+   jamais ce bouton (voir md:hidden sur les trois), donc rien a reserver
+   la-bas. */
+:root {
+  --dj-hamburger-espace: 3.25rem;
+}
+@media (min-width: 768px) {
+  :root {
+    --dj-hamburger-espace: 0px;
+  }
+}
+
+/* 18/10/2026, demande Bourama : dans le chat plein ecran, apres le premier
+   message, le texte des messages passe derriere la rangee du haut (modele,
+   hamburger, cloche, minuteur) sur PC et telephone. Un voile en fondu doux
+   (degrade du fond de page vers transparent, aucun flou) garde ces boutons
+   lisibles. Sur telephone, la barre de saisie est posee par-dessus la liste, la
+   barre elle-meme reste pleine, et le texte s'estompe doucement en descendant
+   vers elle (voile du bas, meme principe de fondu, aucun flou).
+   --dj-chat-haut : hauteur reservee en haut du chat. Sur telephone, la place du
+   bouton hamburger flottant (voir --dj-hamburger-espace). Sur PC et tablette,
+   la rangee du modele (2.75rem) apres la zone de securite du haut.
+   19/10/2026 : fondu du haut remonte a 88%, toujours sans flou.
+   Reglages : --dj-voile-opacite (force du fondu du haut) et
+   --dj-voile-bas-opacite (force du fondu du bas, atteinte tout en bas). */
+:root {
+  --dj-chat-haut: calc(var(--safe-top) + var(--dj-hamburger-espace));
+  --dj-voile-opacite: 88%;
+  --dj-voile-bas-opacite: 85%;
+}
+@media (min-width: 768px) {
+  :root {
+    --dj-chat-haut: calc(var(--safe-top) + 2.75rem);
+  }
+}
+
+.dj-fondu-fin {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
+}
+
+/* Fin du titre dans une puce de source : fondu court, le texte s'estompe au lieu d'être coupé. */
+.dj-fondu-puce {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 1rem), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 1rem), transparent);
+}
+
+.voile-chat-haut {
+  pointer-events: none;
+  height: calc(var(--dj-chat-haut) + 1.25rem);
+  background: linear-gradient(to bottom, var(--dj-fond), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent);
+  mask-image: linear-gradient(to bottom, #000 55%, transparent);
+}
+@supports (background: color-mix(in srgb, red 50%, transparent)) {
+  .voile-chat-haut {
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--dj-fond) var(--dj-voile-opacite), transparent),
+      transparent
+    );
+  }
+}
+
+/* Voile du bas : telephone seulement (sur PC la barre est sous la liste, rien a
+   estomper). Pose sous la barre de saisie, au dessus de la liste. Le fondu va de
+   transparent (en haut du voile) vers le fond de page (tout en bas), sans flou.
+   Sa hauteur suit la barre mesuree (--hauteur-saisie-chat) plus une marge douce. */
+.voile-chat-bas {
+  pointer-events: none;
+  height: calc(var(--hauteur-saisie-chat, 7rem) + 1.5rem);
+  background: linear-gradient(to top, var(--dj-fond), transparent);
+}
+@supports (background: color-mix(in srgb, red 50%, transparent)) {
+  .voile-chat-bas {
+    background: linear-gradient(
+      to top,
+      color-mix(in srgb, var(--dj-fond) var(--dj-voile-bas-opacite), transparent),
+      transparent
+    );
+  }
+}
+@media (min-width: 768px) {
+  .voile-chat-bas {
+    display: none;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --dj-fond: #0f0d0b;
+    --dj-surface: #1a1714;
+    --dj-surface-haute: #221e18;
+    --dj-rail: #211d17;
+    --dj-rail-survol: #2e2921;
+    --dj-rail-texte: #b8b0a2;
+    --dj-panneau: #2b261e;
+    --dj-panneau-survol: #38322a;
+    --dj-bordure: rgba(245, 240, 230, 0.08);
+    --dj-bordure-forte: rgba(227, 179, 65, 0.35);
+    --dj-accent-1: #e8bf60;
+    --dj-accent-1-texte: var(--dj-accent-1);
+    --dj-accent-1-conteneur: rgba(232, 191, 96, 0.16);
+    --dj-selection: rgba(232, 191, 96, 0.30);
+    --dj-accent-2: #da9f0d;
+    --dj-texte: #f5f0e6;
+    --dj-texte-muet: #9a9184;
+    --dj-succes: #34d399;
+    --dj-succes-conteneur: rgba(52, 211, 153, 0.14);
+    --dj-inactif: #4a453c;
+    --dj-code-accent: #f0c766;
+    --dj-code-variable: #c9a9e0;
+    --dj-code-deletion: #f87171;
+    --dj-logo-1: #f0c766;
+    --dj-logo-2: #d9a438;
+    --dj-logo-3: #8a6a1f;
+    --dj-gradient: linear-gradient(135deg, #f3d387 0%, #dfb256 55%, #a78026 100%);
+    --dj-hero-glow: radial-gradient(ellipse 120% 60% at 50% -10%, rgba(227, 179, 65, 0.1), transparent 60%);
+    --dj-shimmer: linear-gradient(100deg, rgba(245, 240, 230, 0.03) 20%, rgba(154, 145, 132, 0.35) 50%, rgba(245, 240, 230, 0.03) 80%);
+    --dj-shimmer-texte: linear-gradient(100deg, #7d7569 38%, #f5f0e6 50%, #7d7569 62%);
+    --dj-erreur: #f87171;
+  }
+}
+
+[data-theme="dark"] {
+  --dj-fond: #0f0d0b;
+  --dj-surface: #1a1714;
+  --dj-surface-haute: #221e18;
+  --dj-rail: #211d17;
+  --dj-rail-survol: #2e2921;
+  --dj-rail-texte: #b8b0a2;
+  --dj-panneau: #2b261e;
+  --dj-panneau-survol: #38322a;
+  --dj-bordure: rgba(245, 240, 230, 0.08);
+  --dj-bordure-forte: rgba(227, 179, 65, 0.35);
+  --dj-accent-1: #e8bf60;
+  --dj-accent-1-texte: var(--dj-accent-1);
+  --dj-accent-1-conteneur: rgba(232, 191, 96, 0.16);
+  --dj-selection: rgba(232, 191, 96, 0.30);
+  --dj-accent-2: #da9f0d;
+  --dj-texte: #f5f0e6;
+  --dj-texte-muet: #9a9184;
+  --dj-succes: #34d399;
+  --dj-succes-conteneur: rgba(52, 211, 153, 0.14);
+  --dj-inactif: #4a453c;
+  --dj-code-accent: #f0c766;
+  --dj-code-variable: #c9a9e0;
+  --dj-code-deletion: #f87171;
+  --dj-logo-1: #f0c766;
+  --dj-logo-2: #d9a438;
+  --dj-logo-3: #8a6a1f;
+  --dj-gradient: linear-gradient(135deg, #f3d387 0%, #dfb256 55%, #a78026 100%);
+  --dj-hero-glow: radial-gradient(ellipse 120% 60% at 50% -10%, rgba(227, 179, 65, 0.1), transparent 60%);
+  --dj-shimmer: linear-gradient(100deg, rgba(245, 240, 230, 0.03) 20%, rgba(154, 145, 132, 0.35) 50%, rgba(245, 240, 230, 0.03) 80%);
+  --dj-shimmer-texte: linear-gradient(100deg, #7d7569 38%, #f5f0e6 50%, #7d7569 62%);
+  --dj-erreur: #f87171;
+}
+
+* {
+  border-color: var(--dj-bordure);
+}
+
+html {
+  scroll-behavior: smooth;
+  /* Chantier "web mobile façon appli" (28/08/2026, demande Bourama --
+     voir components/mobile/BarreOngletsWeb.tsx). Supprime le halo
+     gris/bleu que les navigateurs mobiles posent par défaut sur tout
+     élément tapé (liens, boutons) : ce halo n'existe jamais dans une
+     vraie appli, et sur Clovis on a déjà un vrai retour visuel au tap
+     (voir la règle @media (hover: none) plus bas), donc ce halo par
+     défaut était en trop, pas en remplacement de quelque chose. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Lot R (28/09/2026, canal en direct sur PC) : la fenêtre de superposition
+   Electron est transparente et ne doit rien peindre d'autre que le curseur,
+   la bulle, le journal et le bouton du canal. Sans ça le fond plein du
+   body et l'écran d'ouverture recouvriraient tout l'écran. L'attribut est
+   posé par le script anti-flash de app/layout.tsx. */
+html[data-superposition],
+html[data-superposition] body {
+  background: transparent !important;
+}
+
+/* 19/10/2026 (decision de Bourama) : pas d'ecran d'ouverture dans l'appli PC
+   (Electron). Il reste sur le site et sur l'appli mobile. L'attribut est pose
+   par public/dj-anti-flash-theme.js quand la page est servie en
+   capacitor-electron://. display:none et non un retrait par script : les
+   scripts en ligne sont bloques dans Electron, donc rien ne le retirerait. */
+html[data-appli-pc] #clovis-splash {
+  display: none !important;
+}
+
+body {
+  background-color: var(--dj-fond);
+  color: var(--dj-texte);
+  /* Même chantier : coupe l'effet "élastique"/rebond du navigateur en
+     haut et en bas de page (et le geste "tirer pour rafraîchir" que ça
+     déclenche parfois sur Android/Chrome) -- une vraie appli maîtrise ce
+     comportement plutôt que de laisser le navigateur improviser. Les
+     zones qui doivent défiler normalement (main, listes de messages...)
+     gardent leur propre scroll, seul le "débordement" au-delà du
+     contenu réel est coupé ici, au niveau racine. */
+  overscroll-behavior: none;
+}
+
+/* Page figée dans l'appli (coque AppShell, repérée par .dj-coque-appli) : le
+   document lui-même ne peut jamais défiler, ni par un geste, ni par du code
+   (scrollIntoView, scrollTo, focus d'un champ...). Seules les zones internes
+   (le <main> de la coque, la liste des messages...) défilent. Sans ça, un seul
+   appel qui défile le document décale toute la mise en page, barre de saisie
+   comprise, et fait apparaître une seconde barre de défilement.
+   - html en "hidden" : le défilement du document est coupé.
+   - body en "clip" et hauteur de l'écran visible : contrairement à "hidden",
+     "clip" interdit aussi le défilement par code, et la hauteur égale à celle
+     de la coque supprime toute plage de défilement (le min-h-screen du body,
+     plus haut que l'écran visible sur mobile, en créait une).
+   - body en position: relative : un élément absolute posé directement sur le
+     body prend sinon la fenêtre comme repère, échappe au "clip" et recrée une
+     plage de défilement du document.
+   Les pages hors coque (découvrir, connexion, CGU...) ne sont pas touchées :
+   elles gardent leur défilement normal de document. Les calques en
+   position: fixed ne sont pas coupés par l'overflow de leur parent. */
+html:has(.dj-coque-appli) {
+  overflow: hidden;
+}
+html:has(.dj-coque-appli) body {
+  position: relative;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  overflow: clip;
+}
+
+/* Chantier "web mobile façon appli" (28/08/2026) -- retour tactile
+   immédiat au tap, qui manquait partout (aucun état "pressé" sur les
+   boutons/liens, brief 2026 : "immediate visual feedback"). Portée
+   volontairement globale via une seule règle CSS plutôt qu'en ajoutant
+   active:scale/opacity bouton par bouton dans chaque composant (des
+   centaines de boutons dans le projet, refaire ça fichier par fichier
+   aurait été long et fragile) -- scopé à (hover: none) (véritables
+   écrans tactiles) pour ne JAMAIS toucher le survol souris desktop, qui
+   a déjà ses propres transitions hover: définies partout dans l'app. */
+@media (hover: none) {
+  a,
+  button,
+  [role="button"] {
+    transition: opacity 0.15s ease;
+  }
+  a:active,
+  button:active,
+  [role="button"]:active {
+    opacity: 0.6;
+  }
+}
+
+/* Hauteur réservée pour BarreOngletsWeb.tsx, la barre d'onglets du bas.
+   Depuis le 13/10/2026 (demande Bourama) c'est la seule barre du bas, sur
+   le site comme dans l'appli native : la capsule native flottante est
+   supprimée, plus aucune exception pour l'appli Capacitor. 0px par défaut
+   (PC), activée en dessous du point de rupture md (768px, même valeur que
+   le reste du projet). Consommée par tout élément fixed ancré en bas
+   d'écran sur les pages normales (voir ChatFlottant.tsx,
+   EspaceBibliotheque.tsx) via var(--dj-barre-onglets-web, 0px). */
+:root {
+  --dj-barre-onglets-web: 0px;
+}
+@media (max-width: 767px) {
+  :root {
+    --dj-barre-onglets-web: calc(4rem + var(--safe-bottom));
+  }
+  /* Sur /chat la barre du bas est masquée (posé par AppShell.tsx) : rien
+     à réserver, les fenêtres retombent au bas de l'écran. */
+  :root[data-sans-barre="true"] {
+    --dj-barre-onglets-web: var(--safe-bottom);
+  }
+}
+
+/* 03/11/2026, demande Bourama : le surlignage plein était trop foncé. Fond doré transparent
+   (--dj-selection, clair et sombre), sans changer la couleur du texte. */
+::selection {
+  background: var(--dj-selection);
+}
+
+/* 2026-08-20, Bourama : "tout mon dépôt les carrés j'aime pas, pas du
+   tout" -- ce rayon fixe de 4px était quasi invisible (donc visuellement
+   carré) sur tout élément plus grand qu'un petit bouton. `inherit` fait
+   que le contour de focus épouse toujours le rayon réel de l'élément
+   focus (rounded-cgpt-bouton, rounded-cgpt-carte, rounded-xl...) au lieu
+   d'un carré générique de 4px plaqué par-dessus. */
+:focus-visible {
+  outline: 2px solid var(--dj-accent-1);
+  outline-offset: 3px;
+  border-radius: inherit;
+}
+
+/* Corrige le cadre double repéré en conditions réelles (2026-07-12,
+   Bourama) : les champs de saisie (input/textarea/select) ont déjà leur
+   propre bordure orange au focus (classe Tailwind focus:border-dj-accent-1,
+   collée au champ). La règle :focus-visible ci-dessus s'appliquait EN PLUS
+   sur ces mêmes champs -- un second contour, plus large et décalé de 3px
+   vers l'extérieur, superposé au premier. Désactivé ici uniquement pour
+   les champs de formulaire, qui n'en ont pas besoin (leur bordure suffit
+   déjà comme indicateur de focus) ; conservé sur les boutons/liens, qui
+   eux n'ont pas d'indicateur de focus propre. */
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
+/* Barres de défilement (27/11/2026) : les barres natives sont masquées
+   partout et remplacées par les barres de lib/barresDefilement.ts, posées par
+   dessus le contenu (aucune place réservée, plus de "trou"), avec une flèche à
+   chaque bout. Les zones qui cachent déjà leur barre (dj-scrollbar-cachee,
+   dj-table-piste, scrollbar-width: none) restent sans barre. */
+::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+[data-dj-barre] {
+  scrollbar-width: none;
+}
+
+#dj-barres-couche {
+  --dj-barre-e: 12px;
+  /* Une seule couleur pour le curseur et les flèches. */
+  --dj-barre-couleur: color-mix(in srgb, var(--dj-texte-muet) 55%, transparent);
+  --dj-barre-couleur-survol: color-mix(in srgb, var(--dj-texte-muet) 85%, transparent);
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  pointer-events: none;
+}
+.dj-barre {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, visibility 0s linear 0.15s;
+}
+.dj-barre[data-visible="1"] {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.15s ease, visibility 0s;
+}
+.dj-barre-y {
+  flex-direction: column;
+  width: var(--dj-barre-e);
+}
+.dj-barre-x {
+  flex-direction: row;
+  height: var(--dj-barre-e);
+}
+.dj-barre-piste {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+}
+.dj-barre-pouce {
+  position: absolute;
+  border-radius: 999px;
+  background: var(--dj-barre-couleur);
+  pointer-events: auto;
+  touch-action: none;
+  transition: background-color 0.15s ease;
+}
+.dj-barre-y .dj-barre-pouce {
+  left: 3px;
+  right: 3px;
+  top: 0;
+}
+.dj-barre-x .dj-barre-pouce {
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+}
+.dj-barre-pouce:hover,
+.dj-barre-pouce[data-actif="1"] {
+  background: var(--dj-barre-couleur-survol);
+}
+.dj-barre-fleche {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--dj-barre-e);
+  height: var(--dj-barre-e);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--dj-barre-couleur);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+.dj-barre-fleche:hover {
+  color: var(--dj-barre-couleur-survol);
+  background: color-mix(in srgb, var(--dj-texte-muet) 14%, transparent);
+}
+.dj-barre-fleche[aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
+.dj-barre-fleche[data-sens="droite"] svg {
+  transform: rotate(90deg);
+}
+.dj-barre-fleche[data-sens="bas"] svg {
+  transform: rotate(180deg);
+}
+.dj-barre-fleche[data-sens="gauche"] svg {
+  transform: rotate(270deg);
+}
+/* Au doigt, la piste laisse passer le toucher vers le contenu : seuls le
+   pouce et les flèches captent le doigt. À la souris, un clic sur la piste
+   fait défiler d'une page. */
+@media (pointer: fine) {
+  .dj-barre-piste {
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Fade mot par mot du texte streamé dans le chat (BulleMessage.tsx,
+   plugin rehype pluginMotsFade, actif uniquement pour le message
+   assistant en cours de génération). Chaque mot nouvellement révélé
+   reçoit cette classe une seule fois, à sa première apparition -- les
+   mots déjà affichés restent du texte brut et ne sont jamais
+   ré-animés. */
+/* Editeur de code piloté par l'IA (28/09/2026) : lignes montrées ou écrites
+   par Classinus, surlignées un court instant puis estompées. Classe posée
+   par CodeMirror, donc en CSS brut ici et non en utilitaire Tailwind. */
+@keyframes dj-ligne-agent {
+  0%,
+  70% {
+    background-color: var(--dj-accent-1-conteneur);
+    box-shadow: inset 3px 0 0 var(--dj-accent-1);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 3px 0 0 transparent;
+  }
+}
+
+.cm-ligne-agent {
+  animation: dj-ligne-agent 2.6s ease-out forwards;
+}
+
+@keyframes dj-mot-fade {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+.dj-mot-fade {
+  display: inline-block;
+  animation: dj-mot-fade 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.dj-reveal {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+.dj-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Corrige un bug de rendu de Chromium (Chrome, Edge, WebView Android) :
+   une liste avec son propre défilement (overflow-y-auto), placée à
+   l'intérieur d'un panneau lui-même "position: fixed" avec défilement,
+   peut se dessiner avec un texte tout petit et coloré, illisible tant
+   qu'on ne force pas un redessin (ex. en zoomant). Isoler la liste dans
+   sa propre couche de composition stable règle le problème. */
+.dj-scroll-isole {
+  transform: translateZ(0);
+  contain: paint;
+}
+
+/* Haut et bas d'une liste qui defile (historique de la barre laterale) : le
+   contenu se fond au lieu d'etre coupe net. Les hauteurs des fondus sont des
+   proprietes declarees pour pouvoir apparaitre et disparaitre en douceur. */
+@property --dj-fondu-haut {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --dj-fondu-bas {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+.dj-fondu-vertical {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--dj-fondu-haut), #000 calc(100% - var(--dj-fondu-bas)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--dj-fondu-haut), #000 calc(100% - var(--dj-fondu-bas)), transparent);
+  transition: --dj-fondu-haut 0.2s ease-out, --dj-fondu-bas 0.2s ease-out;
+}
+.dj-fondu-haut-actif {
+  --dj-fondu-haut: 3rem;
+}
+.dj-fondu-bas-actif {
+  --dj-fondu-bas: 3rem;
+}
+
+/* 08/09/2026, demande Bourama (Bureau + tous les autres écrans utilisant
+   OngletsSegment.tsx) : la rangée d'onglets défile horizontalement
+   (overflow-x-auto) quand ils débordent, mais laisser la barre de
+   défilement native visible en dessous ressemblait à une barre de
+   progression parasite. Le défilement au doigt/souris reste actif,
+   seule la barre visuelle est masquée. */
+.dj-scrollbar-cachee {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.dj-scrollbar-cachee::-webkit-scrollbar {
+  display: none;
+}
+
+/* 08/09/2026, onglet Programme (ProgrammeNotions.tsx) : demande explicite
+   de Bourama d'utiliser plusieurs couleurs pour distinguer les matières
+   au premier coup d'oeil ("même s'il faut mettre d'autres couleurs...
+   maximiser la compréhension et la simplicité à la vue") -- dérogation
+   scopée et volontaire à la charte habituelle "usage mesuré des
+   couleurs" (voir djiguigne-frontend-standards), justifiée ici par le
+   fait que la couleur EST l'information (quelle matière), pas de la
+   décoration. 5 teintes sourdes cyclées par index de matière, même
+   technique que --dj-accent-1-conteneur (fond translucide + texte plein
+   contrasté), pour rester dans l'esprit visuel du reste de l'app plutôt
+   que d'importer une palette saturée générique. Suit exactement le même
+   triple-sélecteur (auto/forcé) que le reste de la palette ci-dessus. */
+:root {
+  --dj-mat-1: var(--dj-accent-2);
+  --dj-mat-1-conteneur: var(--dj-accent-1-conteneur);
+  --dj-mat-2: #15803d;
+  --dj-mat-2-conteneur: rgba(21, 128, 61, 0.12);
+  --dj-mat-3: #3b5b8c;
+  --dj-mat-3-conteneur: rgba(59, 91, 140, 0.12);
+  --dj-mat-4: #8c4a7a;
+  --dj-mat-4-conteneur: rgba(140, 74, 122, 0.12);
+  --dj-mat-5: #b5562c;
+  --dj-mat-5-conteneur: rgba(181, 86, 44, 0.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --dj-mat-1: var(--dj-accent-1);
+    --dj-mat-2: #34d399;
+    --dj-mat-2-conteneur: rgba(52, 211, 153, 0.14);
+    --dj-mat-3: #7ea3d8;
+    --dj-mat-3-conteneur: rgba(126, 163, 216, 0.14);
+    --dj-mat-4: #c98ab6;
+    --dj-mat-4-conteneur: rgba(201, 138, 182, 0.14);
+    --dj-mat-5: #e08a5e;
+    --dj-mat-5-conteneur: rgba(224, 138, 94, 0.14);
+  }
+}
+[data-theme="dark"] {
+  --dj-mat-1: var(--dj-accent-1);
+  --dj-mat-2: #34d399;
+  --dj-mat-2-conteneur: rgba(52, 211, 153, 0.14);
+  --dj-mat-3: #7ea3d8;
+  --dj-mat-3-conteneur: rgba(126, 163, 216, 0.14);
+  --dj-mat-4: #c98ab6;
+  --dj-mat-4-conteneur: rgba(201, 138, 182, 0.14);
+  --dj-mat-5: #e08a5e;
+  --dj-mat-5-conteneur: rgba(224, 138, 94, 0.14);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dj-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+/* Partie 5 (identité visuelle "à main levée") -- le bloc
+   prefers-reduced-motion existant plus haut couvre déjà globalement les
+   nouveaux keyframes cgpt-* (animation-duration devient quasi nulle),
+   pas besoin d'un second bloc redondant ici. */
+
+/* Écran d'ouverture (25/08, voir components/SplashOuverture.tsx). Ces
+   keyframes sont écrits ici en CSS brut plutôt que dans
+   tailwind.config.ts : elles sont référencées via la syntaxe Tailwind
+   "animate-[nomDuKeyframe_durée_...]" (valeur arbitraire), qui a besoin
+   que le @keyframes existe quelque part dans la feuille de style compilée
+   -- pas de garantie que Tailwind générerait un @keyframes du thème pour
+   un nom qui n'est jamais utilisé via un utilitaire "animate-*" nommé
+   classique. Le bloc prefers-reduced-motion tout en haut de ce fichier
+   couvre déjà ces animations (durée quasi nulle), pas besoin d'un
+   traitement séparé ici.
+   #clovis-splash.clovis-splash-sortie : classe ajoutée par le script
+   inline dans app/layout.tsx quand l'appli signale qu'elle est prête (ou
+   au bout de 4s en filet de sécurité) -- fondu de sortie avant retrait du
+   DOM. */
+#clovis-splash {
+  transition: opacity 0.5s ease;
+}
+#clovis-splash.clovis-splash-sortie {
+  opacity: 0;
+  pointer-events: none;
+}
+/* Déjà vu pendant cette ouverture de l'appli : jamais rejoué (voir le script
+   dans app/layout.tsx). Ne jamais retirer cette règle. */
+html[data-ouverture-vue="1"] #clovis-splash {
+  display: none;
+}
+/* Filet de sécurité 100% CSS, indépendant de tout script et de React : quoi
+   qu'il arrive, l'écran d'ouverture devient invisible et ne bloque plus aucun
+   clic au bout de 7s. Un script qui retirait l'écran avant que React ne s'y
+   accroche (19/10/2026) cassait l'affichage de la page de connexion : ne
+   jamais retirer cet élément du DOM avant l'hydratation. */
+@keyframes cv-splash-secours {
+  to {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+#clovis-splash {
+  animation: cv-splash-secours 0.01s linear 7s forwards;
+}
+/* Écran d'ouverture refait le 05/10/2026 : le logo est maintenant une
+   vraie image (voir components/SplashOuverture.tsx). Entrée douce du
+   logo, lueur dorée, reflet en diagonale. */
+@keyframes cv-logo-entree {
+  0% {
+    opacity: 0;
+    transform: scale(0.78);
+    filter: blur(10px);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.03);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+}
+@keyframes cv-halo {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  45% {
+    opacity: 0.55;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 0.32;
+    transform: scale(1);
+  }
+}
+@keyframes cv-reflet {
+  0% {
+    opacity: 0;
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(320%) skewX(-18deg);
+  }
+}
+/* Révèle "Classinus" de gauche à droite, sous le logo, juste après son
+   entrée. */
+@keyframes cv-mot {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0% 0 0);
+  }
+}
+
+/* Texte des réponses de Classinus : léger flou permanent. L'intensité se règle
+   avec la variable dj-flou-texte. Seuls les textes sont touchés (paragraphes,
+   titres, éléments de liste sans sous-liste), jamais les blocs de code. Les
+   paragraphes à l'intérieur d'une liste ne sont pas floutés une seconde fois. */
+:root {
+  --dj-flou-texte: 0.25px;
+}
+.dj-markdown :is(p, h1, h2, h3, h4, h5, h6, summary, li:not(:has(ul, ol))) {
+  filter: blur(var(--dj-flou-texte));
+}
+.dj-markdown li > p {
+  filter: none;
+}
+
+/* Éléments Markdown du chat qui n'avaient pas de style : citations, titres de
+   niveau 4 à 6, listes imbriquées, listes de tâches, ligne horizontale, notes de
+   bas de page, blocs dépliables, touches de clavier et texte surligné. Tout passe
+   par les variables du thème, donc clair et sombre suivent. Le conteneur
+   .dj-markdown est le même partout (chat, canal en direct, aperçus de skills). */
+
+/* Citations ("> texte") : barre à gauche, texte atténué. */
+.dj-markdown blockquote {
+  margin: 0.5rem 0;
+  padding: 0.125rem 0 0.125rem 0.875rem;
+  border-left: 3px solid var(--dj-bordure-forte);
+  color: var(--dj-texte-muet);
+}
+.dj-markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* Titres de niveau 4 à 6 : décroissants, même famille que le texte. */
+.dj-markdown :is(h4, h5, h6) {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--dj-texte);
+}
+.dj-markdown h4 {
+  font-size: 1em;
+  margin: 0.5rem 0 0.375rem;
+}
+.dj-markdown h5 {
+  font-size: 0.9375em;
+  margin: 0.375rem 0 0.25rem;
+}
+.dj-markdown h6 {
+  font-size: 0.875em;
+  margin: 0.375rem 0 0.25rem;
+  color: var(--dj-texte-muet);
+}
+
+/* Listes : espace après la liste, entre les éléments et avant une sous-liste,
+   puces différentes selon le niveau. */
+.dj-markdown :is(ul, ol) {
+  margin-bottom: 0.5rem;
+}
+.dj-markdown li + li {
+  margin-top: 0.25rem;
+}
+.dj-markdown li > :is(ul, ol) {
+  margin-top: 0.25rem;
+  margin-bottom: 0;
+}
+.dj-markdown :is(ul, ol):last-child {
+  margin-bottom: 0;
+}
+.dj-markdown ul ul {
+  list-style-type: circle;
+}
+.dj-markdown ul ul ul {
+  list-style-type: square;
+}
+.dj-markdown ol ol {
+  list-style-type: lower-alpha;
+}
+.dj-markdown ol ol ol {
+  list-style-type: lower-roman;
+}
+
+/* Listes de tâches ("- [ ]" et "- [x]") : la case remplace la puce, posée à
+   gauche du texte (voir InputMarkdown dans composantsMarkdownRiches.tsx). */
+.dj-markdown ul.contains-task-list {
+  list-style: none;
+  padding-left: 0;
+}
+.dj-markdown li.task-list-item {
+  position: relative;
+  padding-left: 1.5rem;
+}
+.dj-markdown .dj-case-tache {
+  position: absolute;
+  left: 0;
+  top: 0.3em;
+}
+/* La case est en lecture seule mais ne doit pas paraître grisée : pleine
+   opacité, bord lisible quand elle est vide, curseur normal. */
+.dj-markdown .dj-case-tache > span[aria-hidden] {
+  opacity: 1;
+}
+.dj-markdown .dj-case-tache > input:not(:checked) + span {
+  border-color: var(--dj-texte-muet);
+}
+.dj-markdown .dj-case-tache > input {
+  cursor: default;
+}
+
+/* Ligne horizontale ("---"). */
+.dj-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--dj-bordure);
+  margin: 1rem 0;
+}
+
+/* Liens internes au message (renvois de notes de bas de page). */
+.dj-markdown a.dj-ancre {
+  color: var(--dj-accent-1-texte);
+  text-decoration: none;
+}
+.dj-markdown a.dj-ancre:hover {
+  text-decoration: underline;
+}
+
+/* Notes de bas de page : filet de séparation, texte plus petit, titre
+   "Footnotes" gardé seulement pour les lecteurs d'écran. */
+.dj-markdown section[data-footnotes] {
+  position: relative;
+  margin-top: 1rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--dj-bordure);
+  font-size: 0.875em;
+  color: var(--dj-texte-muet);
+}
+.dj-markdown section[data-footnotes] > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.dj-markdown section[data-footnotes] ol {
+  list-style-type: decimal;
+  margin: 0;
+}
+.dj-markdown section[data-footnotes] li > p {
+  margin-bottom: 0;
+}
+
+/* Blocs dépliables (<details>) : cadre léger, flèche qui tourne, contenu qui
+   s'ouvre en douceur là où le navigateur sait animer l'ouverture. */
+:root {
+  interpolate-size: allow-keywords;
+}
+.dj-markdown details {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--dj-bordure);
+  border-radius: 8px;
+  background: var(--dj-surface);
+}
+.dj-markdown summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--dj-texte);
+  list-style: none;
+}
+.dj-markdown summary::-webkit-details-marker {
+  display: none;
+}
+.dj-markdown summary::before {
+  content: "";
+  flex-shrink: 0;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-right: 2px solid var(--dj-texte-muet);
+  border-bottom: 2px solid var(--dj-texte-muet);
+  transform: rotate(-45deg);
+  transition: transform 0.2s cubic-bezier(0.25, 0.8, 0.35, 1);
+}
+.dj-markdown details[open] > summary::before {
+  transform: rotate(45deg);
+}
+.dj-markdown details[open] > summary {
+  margin-bottom: 0.5rem;
+}
+@supports selector(details::details-content) {
+  .dj-markdown details::details-content {
+    block-size: 0;
+    overflow: hidden;
+    transition: block-size 0.25s cubic-bezier(0.25, 0.8, 0.35, 1), content-visibility 0.25s allow-discrete;
+  }
+  .dj-markdown details[open]::details-content {
+    block-size: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dj-markdown summary::before,
+  .dj-markdown details::details-content {
+    transition: none;
+  }
+}
+
+/* Touches de clavier (<kbd>) et texte surligné (<mark>). */
+.dj-markdown kbd {
+  font-family: var(--font-jetbrains-mono), monospace;
+  font-size: 0.8125em;
+  padding: 0.1em 0.4em;
+  border: 1px solid var(--dj-bordure-forte);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--dj-surface-haute);
+  color: var(--dj-texte);
+}
+.dj-markdown mark {
+  padding: 0 0.15em;
+  border-radius: 2px;
+  background: var(--dj-accent-1-conteneur);
+  color: inherit;
+}
+
+/* Tableaux du chat (TableauMessage.tsx, FicheTableauComparatif.tsx) : une seule
+   couleur partout, pas de cadre exterieur, pas de trait vertical entre les
+   colonnes. Seules les lignes horizontales entre les rangees restent. Chaque
+   colonne prend la largeur que son contenu demande (mise en page automatique). */
+.dj-table-chat {
+  width: 100%;
+  border-collapse: collapse;
+}
+.dj-table-chat th,
+.dj-table-chat td {
+  border: 0;
+  border-top: 1px solid var(--dj-bordure);
+  padding: 0.375rem 0.625rem;
+  text-align: left;
+  overflow-wrap: break-word;
+}
+.dj-table-chat thead tr:first-child > * {
+  border-top: 0;
+}
+/* Piste du tableau, voir lib/useTableLargeur.ts. Quand le tableau ne tient pas,
+   seule la piste defile de gauche a droite : pas de barre, un fondu sur les
+   bords (les variables --fondu-g et --fondu-d suivent le defilement). */
+.dj-table-piste {
+  position: relative;
+}
+.dj-table-piste[data-defile="1"] {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fondu-g, 0px), #000 calc(100% - var(--fondu-d, 24px)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--fondu-g, 0px), #000 calc(100% - var(--fondu-d, 24px)), transparent 100%);
+}
+.dj-table-piste[data-defile="1"]::-webkit-scrollbar {
+  display: none;
+}
+
+/* Diagrammes Mermaid : coins arrondis sur les boites (noeuds, groupes,
+   acteurs et notes des diagrammes de sequence). */
+.dj-mermaid .node rect,
+.dj-mermaid .cluster rect,
+.dj-mermaid rect.actor,
+.dj-mermaid rect.note,
+.dj-mermaid .label-container {
+  rx: 12px;
+  ry: 12px;
+}
+
+/* Carte de génération Higgsfield (06/11/2026, components/higgsfield/CarteGenerationHiggsfield.tsx).
+   Animations légères pour le téléphone : aucune vidéo en plus, seulement des transformations et des
+   filtres. Le bloc prefers-reduced-motion en haut de ce fichier les ramène à leur état final. */
+@keyframes hf-flou {
+  from {
+    filter: blur(26px) saturate(1.1);
+    transform: scale(1.14);
+  }
+  to {
+    filter: blur(9px) saturate(1.05);
+    transform: scale(1.06);
+  }
+}
+.hf-flou {
+  animation: hf-flou 120s ease-out forwards;
+}
+@keyframes hf-derive {
+  from {
+    transform: translate3d(-2%, -1.5%, 0) scale(1.08);
+  }
+  to {
+    transform: translate3d(2%, 1.5%, 0) scale(1.14);
+  }
+}
+.hf-derive {
+  animation: hf-derive 9s ease-in-out infinite alternate;
+}
+@keyframes hf-reflet {
+  0% {
+    transform: translateX(0) skewX(-18deg);
+  }
+  45%,
+  100% {
+    transform: translateX(400%) skewX(-18deg);
+  }
+}
+.hf-reflet {
+  animation: hf-reflet 4.2s ease-in-out infinite;
+}
+@keyframes hf-dissipe {
+  from {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    filter: blur(16px);
+    transform: scale(1.05);
+  }
+}
+.hf-dissipe {
+  animation: hf-dissipe 0.7s ease-out forwards;
+}
+@keyframes hf-point {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+.hf-point {
+  animation: hf-point 1.4s ease-in-out infinite;
+}
+
+/* Maame : pas d'écran d'ouverture de Classinus (voir public/maame-hote.js et lib/maame.ts). */
+html[data-maame] #clovis-splash {
+  display: none;
+}
