@@ -9,6 +9,7 @@ Ce dépôt ne contient que Maame. Elle a été séparée de `classinus-frontend`
 - `/` est la page de Maame (`app/page.tsx`), derrière la porte d'installation (`components/bambara/PorteInstallationMaame.tsx`).
 - `/bambara` redirige vers `/` (ancienne adresse).
 - Pas de connexion ni d'inscription : un compte anonyme est créé en silence au premier passage et gardé sur le téléphone.
+- Le fonctionnement de la page est décrit dans `docs/PAGE_BAMBARA.fr.md` (et `docs/PAGE_BAMBARA.md` en anglais), le suivi des chantiers dans `chantiers/`.
 - `app/manifest.ts`, `app/robots.txt/route.ts` et `app/llms.txt/route.ts` donnent à Maame son manifeste, son robots.txt et son llms.txt.
 
 ## Même backend et même base que Classinus
