@@ -22,7 +22,7 @@ Maame appelle le backend `classinus-backend` et la base Supabase de Classinus. V
 ## Branches
 
 - `staging` : environnement de test (backend et Supabase de test), c'est lui que sert `maame.classinus.com` pour l'instant.
-- `main` : production, à créer le jour de la mise en ligne.
+- `main` : branche de production prévue pour la mise en ligne définitive. Elle existe déjà.
 
 ## Lancer en local
 
